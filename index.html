@@ -1369,11 +1369,19 @@ input, textarea, select {
       <div style="padding:12px 16px 10px;border-bottom:1px solid var(--border);">
         <p style="font-size:12px;font-weight:700;color:var(--text2);letter-spacing:0.06em;">STEP 1 — 目標の学校を選ぶ</p>
       </div>
-      <button class="free-card" onclick="selectSchool('自由練習')" style="border-bottom:2px solid var(--border);">
+      <button class="free-card" onclick="selectSchool('自由練習')" style="border-bottom:2px solid var(--border);margin-bottom:0;">
         <div style="width:40px;height:40px;border-radius:10px;background:var(--surface);border:2px solid var(--border2);display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0;">📝</div>
         <div style="flex:1;">
           <div style="font-size:14px;font-weight:700;color:var(--text);">自由練習</div>
           <div style="font-size:11px;color:var(--text2);margin-top:1px;">学校を絞らずに練習する</div>
+        </div>
+        <div style="font-size:16px;color:var(--text3);">›</div>
+      </button>
+      <button class="free-card" onclick="openGeo()" style="border-bottom:2px solid var(--border);margin-bottom:0;">
+        <div style="width:40px;height:40px;border-radius:10px;background:var(--teal-light);border:2px solid var(--teal);display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0;">🗾</div>
+        <div style="flex:1;">
+          <div style="font-size:14px;font-weight:700;color:var(--text);">地理ドリル</div>
+          <div style="font-size:11px;color:var(--text2);margin-top:1px;">川・平野・県などを10問ずつ。APIキーはいりません</div>
         </div>
         <div style="font-size:16px;color:var(--text3);">›</div>
       </button>
@@ -1420,6 +1428,9 @@ input, textarea, select {
       <div class="level-section">
         <p>この単元の難易度を選んでください。初めては Lv.1 から！</p>
         <div class="level-grid" id="levelGrid"></div>
+        <label id="drillOnlyRow" style="display:none;align-items:center;gap:8px;margin-top:14px;padding:12px;background:var(--surface2);border-radius:10px;font-size:13px;font-weight:700;cursor:pointer;">
+          <input type="checkbox" id="drillOnly" style="width:18px;height:18px;" />⚡ 一問一答（5問セット）だけ出す
+        </label>
       </div>
     </div>
 
@@ -1457,7 +1468,7 @@ input, textarea, select {
         <button class="tab-btn active" onclick="switchTab('tabScore', this)">📊 単元別</button>
         <button class="tab-btn" onclick="switchTab('tabAch', this)">🏆 実績</button>
         <button class="tab-btn" onclick="switchTab('tabBookmark', this)">🔖 あとで見る</button>
-        <button class="tab-btn" onclick="switchTab('tabWrong', this); renderWrongNotes()">✍️ 漢字</button>
+        <button class="tab-btn" onclick="switchTab('tabWrong', this); renderWrongNotes()">✍️ 間違い</button>
       </div>
       <div class="tab-content active" id="tabScore">
         <div style="padding:12px 16px 8px;border-bottom:1px solid var(--border);">
@@ -1480,13 +1491,17 @@ input, textarea, select {
       <div class="tab-content" id="tabWrong">
         <div style="padding:12px 16px 8px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;">
           <div>
-            <p style="font-size:14px;font-weight:700;">✍️ 漢字 間違いノート</p>
-            <p style="font-size:11px;color:var(--text2);margin-top:2px;">漢字単元で間違えた問題の一覧</p>
+            <p style="font-size:14px;font-weight:700;">✍️ 間違いノート</p>
+            <p style="font-size:11px;color:var(--text2);margin-top:2px;">間違えた問題の一覧。タップすると答えが出ます</p>
           </div>
         </div>
+        <div id="wrongFilter" style="display:flex;gap:6px;flex-wrap:wrap;padding:10px 16px 0;"></div>
         <div id="wrongNotesList" style="padding:8px 0 80px;"></div>
       </div>
     </div>
+
+    <!-- 地理ドリル -->
+    <div class="screen" id="scrGeo"><div id="geoBody" style="padding:16px 16px 90px;"></div></div>
 
     <!-- Tips / 読み物 -->
     <div class="screen" id="scrTips">
@@ -3188,6 +3203,348 @@ const MASCOT_MSGS = {
 };
 
 // ===== ステート =====
+// ===== 地理ドリル（問題はアプリに内蔵。APIキー不要） =====
+// 並び: [分野, 種類, 問題, 答え, ほかに正解とする書き方（最初は読み）, ひとこと]
+const GEO_QUESTIONS = [
+  ["川", "川", "日本でいちばん長い川は？", "信濃川", "しなのがわ", "長野県では千曲川とよばれ、新潟県で日本海に注ぐ。"],
+  ["川", "川", "流域面積が日本でいちばん広く、「坂東太郎」とよばれる川は？", "利根川", "とねがわ", "関東平野を流れ、千葉県の銚子で太平洋に注ぐ。"],
+  ["川", "川", "旭川や札幌の近くを流れ、日本海に注ぐ北海道でいちばん長い川は？", "石狩川", "いしかりがわ", "長さは信濃川・利根川に次いで日本で3番目。"],
+  ["川", "川", "山形県を流れ、庄内平野から日本海に注ぐ川は？", "最上川", "もがみがわ", "日本三大急流の1つ。下流の庄内平野は米どころ。"],
+  ["川", "川", "岩手県から宮城県へ南に流れ、太平洋に注ぐ東北地方でいちばん長い川は？", "北上川", "きたかみがわ", "盛岡市などを通る。流域に北上盆地がある。"],
+  ["川", "川", "福島県の中通りを北へ流れ、宮城県で太平洋に注ぐ川は？", "阿武隈川", "あぶくまがわ", "郡山市や福島市を通る。"],
+  ["川", "川", "諏訪湖から流れ出し、伊那盆地を通って静岡県の遠州灘に注ぐ川は？", "天竜川", "てんりゅうがわ", "長野県から静岡県へ流れる。河口は浜松市と磐田市の境。"],
+  ["川", "川", "静岡県を流れて駿河湾に注ぎ、江戸時代は橋がなく人足に担がれて渡った川は？", "大井川", "おおいがわ", "西側には茶の産地の牧之原がある。"],
+  ["川", "川", "笛吹川と釜無川の水を集め、甲府盆地から駿河湾へ流れる川は？", "富士川", "ふじかわ", "日本三大急流の1つ。"],
+  ["川", "川", "木曽三川とは、木曽川・長良川とどの川？", "揖斐川", "いびがわ", "3つの川の下流に濃尾平野と輪中がある。"],
+  ["川", "川", "岐阜市の鵜飼で知られ、木曽三川の1つである川は？", "長良川", "ながらがわ", "伊勢湾に注ぐ。"],
+  ["川", "川", "下流でイタイイタイ病が発生した、富山県を流れる川は？", "神通川", "じんずうがわ、じんづうがわ", "原因は上流の鉱山から出たカドミウム。"],
+  ["川", "川", "富山県を流れ、「くろよん」とよばれる大きなダムがある川は？", "黒部川", "くろべがわ", "黒部ダムがあり、下流に大きな扇状地をつくる。"],
+  ["川", "川", "琵琶湖の水を集めて大阪湾に注ぐ川は？", "淀川", "よどがわ", "上流では瀬田川、宇治川とよばれる。"],
+  ["川", "川", "和歌山県を流れ、奈良県では吉野川とよばれる川は？", "紀の川", "きのかわ、紀ノ川", "和歌山市で紀伊水道に注ぐ。"],
+  ["川", "川", "徳島県を流れ、「四国三郎」とよばれる川は？", "吉野川", "よしのがわ", "河口に徳島平野が広がる。"],
+  ["川", "川", "高知県を流れる、四国でいちばん長い川は？", "四万十川", "しまんとがわ", "本流に大きなダムがなく「最後の清流」とよばれる。"],
+  ["川", "川", "筑紫平野を流れて有明海に注ぐ、九州でいちばん長い川は？", "筑後川", "ちくごがわ", "「筑紫次郎」とよばれる。"],
+  ["川", "川", "熊本県の人吉盆地を通り、八代海に注ぐ急流は？", "球磨川", "くまがわ", "最上川・富士川とともに日本三大急流の1つ。"],
+  ["川", "川", "第二の水俣病が発生した、新潟県で日本海に注ぐ川は？", "阿賀野川", "あがのがわ", "福島県の会津地方からも水を集める。"],
+  ["川", "川", "下流で東京都と神奈川県の境になっている川は？", "多摩川", "たまがわ", "東京湾に注ぐ。"],
+  ["平野・盆地", "平野", "北海道にあり、泥炭地を客土で改良して米どころになった平野は？", "石狩平野", "いしかりへいや", "石狩川の下流に広がる。"],
+  ["平野・盆地", "平野", "北海道の帯広市を中心に、大規模な畑作が行われる平野は？", "十勝平野", "とかちへいや", "てんさい、じゃがいも、小麦、豆類などを輪作する。"],
+  ["平野・盆地", "台地", "北海道の東部にあり、日本を代表する酪農地帯になっている台地は？", "根釧台地", "こんせんだいち", "夏も涼しく霧が多いので、牧草を育てて乳牛を飼う。"],
+  ["平野・盆地", "平野", "青森県の西部にあり、米とりんごづくりがさかんな平野は？", "津軽平野", "つがるへいや", "岩木川が流れる。中心は弘前市。"],
+  ["平野・盆地", "平野", "山形県の最上川下流に広がる米どころの平野は？", "庄内平野", "しょうないへいや", "中心の都市は酒田市と鶴岡市。"],
+  ["平野・盆地", "平野", "信濃川と阿賀野川の下流に広がる、新潟県の米どころの平野は？", "越後平野", "えちごへいや、新潟平野", "水はけの悪い湿田を乾田に変えて米どころになった。"],
+  ["平野・盆地", "平野", "日本でいちばん広い平野は？", "関東平野", "かんとうへいや", "関東ロームとよばれる火山灰の赤土におおわれた台地が広がる。"],
+  ["平野・盆地", "平野", "木曽三川の下流にあり、輪中が見られる平野は？", "濃尾平野", "のうびへいや", "岐阜県南部から愛知県西部に広がる。"],
+  ["平野・盆地", "台地", "静岡県にあり、茶の産地として有名な台地は？", "牧ノ原台地", "まきのはらだいち、牧之原台地、牧ノ原、牧之原", "水はけがよく、霜を防ぐ防霜ファンが見られる。"],
+  ["平野・盆地", "平野", "香川県にあり、雨が少ないため、ため池が多い平野は？", "讃岐平野", "さぬきへいや", "今は吉野川の水を引く香川用水も使っている。"],
+  ["平野・盆地", "平野", "筑後川の下流にあり、クリークとよばれる水路が広がる平野は？", "筑紫平野", "つくしへいや、ちくしへいや", "福岡県と佐賀県にまたがる。佐賀県側は佐賀平野。"],
+  ["平野・盆地", "平野", "ピーマンやきゅうりの促成栽培がさかんな、日向灘に面した平野は？", "宮崎平野", "みやざきへいや", "冬も暖かい気候を生かして早い時期に出荷する。"],
+  ["平野・盆地", "平野", "なすやピーマンなどの促成栽培がさかんな、土佐湾に面した平野は？", "高知平野", "こうちへいや", "昔は米の二期作でも知られていた。"],
+  ["平野・盆地", "台地", "火山の噴出物が積もってでき、水もちが悪い九州南部の台地は？", "シラス台地", "しらすだいち、しらす台地、シラス", "稲作に向かず、さつまいもや茶、畜産がさかん。"],
+  ["平野・盆地", "盆地", "扇状地でぶどうやももをつくる、山梨県の盆地は？", "甲府盆地", "こうふぼんち", "水はけがよい扇状地は果樹園に向いている。"],
+  ["平野・盆地", "盆地", "秋田県の内陸部にあり、かまくらの行事で知られる盆地は？", "横手盆地", "よこてぼんち", "雄物川が流れる米どころ。"],
+  ["平野・盆地", "盆地", "福島県の西部、猪苗代湖の西にある盆地は？", "会津盆地", "あいづぼんち", "会津若松市が中心。伝統工芸は会津塗。"],
+  ["平野・盆地", "盆地", "長野県南部の天竜川沿いにある盆地は？", "伊那盆地", "いなぼんち、伊那谷、いなだに", "木曽山脈と赤石山脈にはさまれている。"],
+  ["平野・盆地", "盆地", "琵琶湖のまわりに広がる盆地は？", "近江盆地", "おうみぼんち", "滋賀県にある。"],
+  ["平野・盆地", "盆地", "北海道の旭川市がある盆地は？", "上川盆地", "かみかわぼんち", "夏と冬の気温の差が大きく、米づくりもさかん。"],
+  ["山", "山地・山脈", "東北地方の中央を南北に走る、日本でいちばん長い山脈は？", "奥羽山脈", "おううさんみゃく", "太平洋側と日本海側の気候を分ける。"],
+  ["山", "山地・山脈", "北海道の中央南部を南北に走る山脈は？", "日高山脈", "ひだかさんみゃく", "南の端は襟裳岬。"],
+  ["山", "山地・山脈", "群馬県と新潟県などの境にあり、冬の季節風をさえぎる山脈は？", "越後山脈", "えちごさんみゃく、三国山脈、みくにさんみゃく", "日本海側に雪を降らせ、関東にはかわいた風がふく。"],
+  ["山", "山地・山脈", "「北アルプス」とよばれる山脈は？", "飛騨山脈", "ひださんみゃく", "富山・岐阜・長野などにまたがる。北から飛騨・木曽・赤石の順。"],
+  ["山", "山地・山脈", "「中央アルプス」とよばれる山脈は？", "木曽山脈", "きそさんみゃく", "長野県にある。最高峰は木曽駒ヶ岳。"],
+  ["山", "山地・山脈", "「南アルプス」とよばれる山脈は？", "赤石山脈", "あかいしさんみゃく", "長野・山梨・静岡にまたがり、北岳がある。"],
+  ["山", "山地・山脈", "三重県と滋賀県の境にある山脈は？", "鈴鹿山脈", "すずかさんみゃく", "東側に四日市市がある。"],
+  ["山", "山地・山脈", "吉野すぎなどの林業がさかんな、近畿地方南部の山地は？", "紀伊山地", "きいさんち", "南東側の尾鷲などは雨がとても多い。"],
+  ["山", "山地・山脈", "青森県と秋田県にまたがり、ぶなの原生林で世界自然遺産になった山地は？", "白神山地", "しらかみさんち", "1993年に屋久島とともに登録された。"],
+  ["山", "山", "熊本県にあり、世界最大級のカルデラをもつ火山は？", "阿蘇山", "あそさん", "カルデラの中に人が住み、鉄道も通る。"],
+  ["山", "山", "日本で2番目に高い山は？", "北岳", "きただけ", "赤石山脈にある山梨県の山で、高さは3193m。"],
+  ["山", "山", "群馬県と長野県の境にあり、ふもとの嬬恋村でキャベツづくりがさかんな火山は？", "浅間山", "あさまやま", "江戸時代の天明の大噴火でも知られる。"],
+  ["山", "山", "鹿児島湾にあり、1914年の噴火で大隅半島と陸続きになった火山は？", "桜島", "さくらじま", "今も噴火をくり返している。"],
+  ["山", "山", "長崎県の島原半島にあり、1991年に大きな火砕流が起きた火山は？", "雲仙岳", "うんぜんだけ、普賢岳、ふげんだけ、雲仙普賢岳", "普賢岳の噴火による。ハザードマップの大切さが知られるきっかけにもなった。"],
+  ["山", "山", "北海道の洞爺湖の南にあり、2000年に噴火した火山は？", "有珠山", "うすざん", "事前の避難で死者が出なかった。"],
+  ["半島・海・湖・島", "半島", "世界自然遺産に登録されている、北海道東部の半島は？", "知床半島", "しれとこはんとう", "オホーツク海に突き出し、冬は流氷が来る。"],
+  ["半島・海・湖・島", "半島", "青森県の北東部にある、まさかりの形をした半島は？", "下北半島", "しもきたはんとう", "まぐろで有名な大間町がある。"],
+  ["半島・海・湖・島", "半島", "「なまはげ」で知られる秋田県の半島は？", "男鹿半島", "おがはんとう", "近くに干拓された八郎潟がある。"],
+  ["半島・海・湖・島", "半島", "千葉県の南部をしめる半島は？", "房総半島", "ぼうそうはんとう", "暖かい気候を生かした花づくりがさかん。"],
+  ["半島・海・湖・島", "半島", "キャベツや大根の産地として知られる神奈川県の半島は？", "三浦半島", "みうらはんとう", "東京湾と相模湾を分けている。"],
+  ["半島・海・湖・島", "半島", "熱海や下田などの温泉地・観光地がある静岡県の半島は？", "伊豆半島", "いずはんとう", "相模湾と駿河湾の間に突き出す。"],
+  ["半島・海・湖・島", "半島", "石川県の北部で日本海に突き出し、輪島塗で知られる半島は？", "能登半島", "のとはんとう", "2024年1月に大きな地震があった。"],
+  ["半島・海・湖・島", "半島", "愛知用水が引かれ、中部国際空港が沖にある愛知県の半島は？", "知多半島", "ちたはんとう", "伊勢湾と三河湾の間にある。"],
+  ["半島・海・湖・島", "半島", "豊川用水が引かれ、電照菊やメロンの栽培で知られる愛知県の半島は？", "渥美半島", "あつみはんとう", "温室やビニールハウスでの園芸農業がさかん。"],
+  ["半島・海・湖・島", "半島", "和歌山県のほぼ全域と、三重県・奈良県にまたがる日本最大の半島は？", "紀伊半島", "きいはんとう", "南の端の潮岬は本州最南端。"],
+  ["半島・海・湖・島", "半島", "鹿児島県の西側にあり、鹿児島市や指宿市がある半島は？", "薩摩半島", "さつまはんとう", "鹿児島湾をはさんで東側が大隅半島。"],
+  ["半島・海・湖・島", "半島", "鹿児島県の東側にあり、佐多岬がある半島は？", "大隅半島", "おおすみはんとう", "佐多岬は九州本土の最南端。"],
+  ["半島・海・湖・島", "湾・海", "津軽半島と下北半島に囲まれ、ほたての養殖がさかんな湾は？", "陸奥湾", "むつわん", "青森県にある波のおだやかな湾。"],
+  ["半島・海・湖・島", "湾・海", "ほたるいかや寒ぶりがとれることで知られる北陸の湾は？", "富山湾", "とやまわん", "岸の近くから急に深くなっている。"],
+  ["半島・海・湖・島", "湾・海", "福井県から京都府にかけてリアス海岸が続き、原子力発電所が多い湾は？", "若狭湾", "わかさわん", "天橋立もこの湾の西側にある。"],
+  ["半島・海・湖・島", "湾・海", "静岡県にある、日本でいちばん深い湾は？", "駿河湾", "するがわん", "深さは約2500m。さくらえびがとれる。"],
+  ["半島・海・湖・島", "湾・海", "三重県の志摩半島にあり、真珠の養殖で有名な湾は？", "英虞湾", "あごわん", "リアス海岸で波がおだやか。"],
+  ["半島・海・湖・島", "湾・海", "干満の差が大きく、広い干潟でのりの養殖がさかんな九州の海は？", "有明海", "ありあけかい", "福岡・佐賀・長崎・熊本の4県に面する。"],
+  ["半島・海・湖・島", "湖", "日本でいちばん広い湖は？", "琵琶湖", "びわこ", "滋賀県の面積の約6分の1をしめる。"],
+  ["半島・海・湖・島", "湖", "日本で2番目に広い、茨城県などにある湖は？", "霞ヶ浦", "かすみがうら、霞ケ浦", "まわりの低地ではれんこんづくりがさかん。"],
+  ["半島・海・湖・島", "湖", "北海道にある、日本で3番目に広い湖は？", "サロマ湖", "さろまこ", "オホーツク海とつながる。ほたての養殖で知られる。"],
+  ["半島・海・湖・島", "湖", "福島県の中央にあり、安積疏水で郡山盆地に水を送る湖は？", "猪苗代湖", "いなわしろこ", "日本で4番目に広い湖。"],
+  ["半島・海・湖・島", "湖", "秋田県にある、日本でいちばん深い湖は？", "田沢湖", "たざわこ", "深さは423.4m。"],
+  ["半島・海・湖・島", "湖", "秋田県にあり、干拓されて大潟村ができた湖は？", "八郎潟", "はちろうがた", "もとは琵琶湖に次いで日本で2番目に広い湖だった。"],
+  ["半島・海・湖・島", "湖", "島根県にあり、しじみの産地として有名な湖は？", "宍道湖", "しんじこ", "松江市が面している。"],
+  ["半島・海・湖・島", "湖", "静岡県西部にあり、うなぎの養殖で知られる湖は？", "浜名湖", "はまなこ", "海とつながっていて、塩分をふくむ。"],
+  ["半島・海・湖・島", "島", "日本の最北端の島は？", "択捉島", "えとろふとう", "北方領土の1つで、北方領土の中でいちばん広い。"],
+  ["半島・海・湖・島", "島", "日本の最東端の島は？", "南鳥島", "みなみとりしま", "東京都に属する。"],
+  ["半島・海・湖・島", "島", "日本の最南端で、護岸工事で守られている島は？", "沖ノ鳥島", "おきのとりしま", "まわりの広い排他的経済水域を守るため。東京都に属する。"],
+  ["半島・海・湖・島", "島", "日本の最西端の島は？", "与那国島", "よなぐにじま、よなぐにとう", "沖縄県にあり、台湾に近い。"],
+  ["半島・海・湖・島", "島", "兵庫県にあり、玉ねぎの産地で、大きな橋で本州・四国とつながる島は？", "淡路島", "あわじしま", "明石海峡大橋で本州と、大鳴門橋で四国とつながる。"],
+  ["半島・海・湖・島", "島", "香川県にあり、オリーブの栽培で知られる島は？", "小豆島", "しょうどしま", "雨が少ない瀬戸内の気候が合っている。"],
+  ["半島・海・湖・島", "島", "新潟県にあり、金山の遺跡が2024年に世界文化遺産になった島は？", "佐渡島", "さどしま、さどがしま、佐渡ヶ島、佐渡", "江戸時代は幕府が直接治めた。"],
+  ["半島・海・湖・島", "島", "鹿児島県にあり、ロケットの打ち上げを行う宇宙センターがある島は？", "種子島", "たねがしま", "1543年に鉄砲が伝わった島でもある。"],
+  ["半島・海・湖・島", "島", "樹齢の長い縄文杉で知られ、世界自然遺産に登録された鹿児島県の島は？", "屋久島", "やくしま", "雨がとても多い。"],
+  ["半島・海・湖・島", "海峡", "青函トンネルが通る、本州と北海道の間の海峡は？", "津軽海峡", "つがるかいきょう", "2016年からは北海道新幹線も通る。"],
+  ["半島・海・湖・島", "海峡", "うず潮で有名な、淡路島と四国の間の海峡は？", "鳴門海峡", "なるとかいきょう", "大鳴門橋がかかる。"],
+  ["半島・海・湖・島", "海峡", "本州の下関市と九州の北九州市の間の海峡は？", "関門海峡", "かんもんかいきょう", "関門橋や海底トンネルでつながる。"],
+  ["半島・海・湖・島", "海峡", "神戸市と淡路島の間の海峡は？", "明石海峡", "あかしかいきょう", "明石海峡大橋がかかる。"],
+  ["都道府県", "都市", "北海道の道庁所在地は？", "札幌市", "さっぽろし、札幌、さっぽろ", "石狩平野にある。"],
+  ["都道府県", "都市", "岩手県の県庁所在地は？", "盛岡市", "もりおかし、盛岡、もりおか", "伝統工芸の南部鉄器で知られる。"],
+  ["都道府県", "都市", "宮城県の県庁所在地は？", "仙台市", "せんだいし、仙台、せんだい", "東北地方でただ1つの政令指定都市。"],
+  ["都道府県", "都市", "茨城県の県庁所在地は？", "水戸市", "みとし、水戸、みと", "偕楽園や納豆で知られる。"],
+  ["都道府県", "都市", "栃木県の県庁所在地は？", "宇都宮市", "うつのみやし、宇都宮、うつのみや", "2023年に新しい路面電車が開業した。"],
+  ["都道府県", "都市", "群馬県の県庁所在地は？", "前橋市", "まえばしし、前橋、まえばし", "となりの高崎市とまちがえやすい。"],
+  ["都道府県", "都市", "埼玉県の県庁所在地は？", "さいたま市", "さいたまし、さいたま", "県名とちがい、市の名前はひらがなで書く。"],
+  ["都道府県", "都市", "神奈川県の県庁所在地は？", "横浜市", "よこはまし、横浜、よこはま", "市町村の中で日本でいちばん人口が多い。"],
+  ["都道府県", "都市", "石川県の県庁所在地は？", "金沢市", "かなざわし、金沢、かなざわ", "金箔や兼六園で知られる。"],
+  ["都道府県", "都市", "山梨県の県庁所在地は？", "甲府市", "こうふし、甲府、こうふ", "まわりの盆地でぶどうやももをつくる。"],
+  ["都道府県", "都市", "愛知県の県庁所在地は？", "名古屋市", "なごやし、名古屋、なごや", "中京工業地帯の中心の都市。"],
+  ["都道府県", "都市", "三重県の県庁所在地は？", "津市", "つし、津、つ", "人口は四日市市のほうが多い。"],
+  ["都道府県", "都市", "滋賀県の県庁所在地は？", "大津市", "おおつし、大津、おおつ", "琵琶湖の南西の岸にある。"],
+  ["都道府県", "都市", "兵庫県の県庁所在地は？", "神戸市", "こうべし、神戸、こうべ", "1995年の阪神・淡路大震災で大きな被害を受けた。"],
+  ["都道府県", "都市", "島根県の県庁所在地は？", "松江市", "まつえし、松江、まつえ", "宍道湖に面している。"],
+  ["都道府県", "都市", "香川県の県庁所在地は？", "高松市", "たかまつし、高松、たかまつ", "瀬戸内海に面した港町。"],
+  ["都道府県", "都市", "愛媛県の県庁所在地は？", "松山市", "まつやまし、松山、まつやま", "道後温泉で知られる。高松市（香川県）と区別しよう。"],
+  ["都道府県", "都市", "沖縄県の県庁所在地は？", "那覇市", "なはし、那覇、なは", "首里城がある。"],
+  ["都道府県", "都道府県", "いちばん多くの都道府県ととなり合っている県は？", "長野県", "ながのけん、長野、ながの", "新潟・群馬・埼玉・山梨・静岡・愛知・岐阜・富山の8県と接する。"],
+  ["都道府県", "都道府県", "47都道府県でいちばん面積がせまいのは？", "香川県", "かがわけん、香川、かがわ", "2番目にせまいのは大阪府。"],
+  ["都道府県", "都道府県", "北海道の次に面積が広い県は？", "岩手県", "いわてけん、岩手、いわて", "三陸海岸の南部はリアス海岸。"],
+  ["都道府県", "都道府県", "瀬戸大橋で香川県とつながる県は？", "岡山県", "おかやまけん、岡山、おかやま", "倉敷市の水島に大きなコンビナートがある。"],
+  ["都道府県", "都道府県", "日本の標準時の基準になる東経135度の線が通る明石市がある県は？", "兵庫県", "ひょうごけん、兵庫、ひょうご", "淡路島も兵庫県。"],
+  ["都道府県", "都道府県", "しまなみ海道で広島県とつながる県は？", "愛媛県", "えひめけん、愛媛、えひめ", "広島県の尾道市と愛媛県の今治市を結ぶ。"],
+  ["農業・水産業", "都道府県", "りんごの生産量が日本一の県は？", "青森県", "あおもりけん、青森、あおもり", "津軽平野が中心。2位は長野県。"],
+  ["農業・水産業", "都道府県", "みかんの生産量が日本一の県は？", "和歌山県", "わかやまけん、和歌山、わかやま", "愛媛県や静岡県も上位。"],
+  ["農業・水産業", "都道府県", "ぶどうとももの生産量がどちらも日本一の県は？", "山梨県", "やまなしけん、山梨、やまなし", "甲府盆地の扇状地でつくる。"],
+  ["農業・水産業", "都道府県", "さくらんぼの生産量が日本一の県は？", "山形県", "やまがたけん、山形、やまがた", "洋なしの生産量も日本一。"],
+  ["農業・水産業", "都道府県", "「とちおとめ」で知られ、いちごの生産量が日本一の県は？", "栃木県", "とちぎけん、栃木、とちぎ", "2位は福岡県。"],
+  ["農業・水産業", "都道府県", "らっかせいの生産量が日本一の県は？", "千葉県", "ちばけん、千葉、ちば", "下総台地の八街市などが産地。"],
+  ["農業・水産業", "都道府県", "こんにゃくいもの生産量が日本一の県は？", "群馬県", "ぐんまけん、群馬、ぐんま", "日本の生産量のほとんどをしめる。嬬恋村のキャベツも有名。"],
+  ["農業・水産業", "都道府県", "レタスの生産量が日本一の県は？", "長野県", "ながのけん、長野、ながの", "川上村などで、夏のすずしさを生かした抑制栽培を行う。"],
+  ["農業・水産業", "都道府県", "ピーマンの生産量が日本一の県は？", "茨城県", "いばらきけん、茨城、いばらき", "2位は宮崎県。大消費地の東京に近い。"],
+  ["農業・水産業", "都道府県", "冬から春に出荷する、なすの生産量が日本一の県は？", "高知県", "こうちけん、高知、こうち", "高知平野の促成栽培。"],
+  ["農業・水産業", "都道府県", "さつまいもの生産量が日本一の県は？", "鹿児島県", "かごしまけん、鹿児島、かごしま", "シラス台地でつくる。2位は茨城県。"],
+  ["農業・水産業", "都道府県", "うめの生産量が日本一の県は？", "和歌山県", "わかやまけん、和歌山、わかやま", "みなべ町や田辺市が産地。"],
+  ["農業・水産業", "都道府県", "かきの養殖の生産量が日本一の県は？（貝のかき）", "広島県", "ひろしまけん、広島、ひろしま", "2位は宮城県。"],
+  ["農業・水産業", "都道府県", "さとうきびの生産量が日本一の県は？", "沖縄県", "おきなわけん、沖縄、おきなわ", "鹿児島県の南の島でもつくる。"],
+  ["農業・水産業", "都道府県", "じゃがいも・玉ねぎ・てんさいの生産量がどれも日本一の都道府県は？", "北海道", "ほっかいどう", "生乳や小麦も日本一。"],
+  ["農業・水産業", "都道府県", "豚の飼育頭数が日本一の県は？", "鹿児島県", "かごしまけん、鹿児島、かごしま", "黒豚の産地としても有名。"],
+  ["農業・水産業", "都市", "水あげ量が多いことで知られる、利根川の河口にある千葉県の漁港の市は？", "銚子市", "ちょうしし、銚子、ちょうし", "いわしやさばが多い。しょうゆづくりもさかん。"],
+  ["農業・水産業", "都市", "遠洋漁業の基地で、かつおやまぐろの水あげで知られる静岡県の市は？", "焼津市", "やいづし、焼津、やいづ", "駿河湾に面している。"],
+  ["工業・伝統工芸", "工業地帯・地域", "製造品出荷額が日本でいちばん多い、自動車工業がさかんな工業地帯は？", "中京工業地帯", "ちゅうきょうこうぎょうちたい", "愛知県豊田市の自動車、四日市市の石油化学など。"],
+  ["工業・伝統工芸", "工業地帯・地域", "化学工業の割合が高い、千葉県の東京湾岸の工業地域は？", "京葉工業地域", "けいようこうぎょうちいき", "市原市などに石油化学コンビナートがある。"],
+  ["工業・伝統工芸", "工業地帯・地域", "浜松市の楽器やオートバイ、富士市の紙・パルプで知られる工業地域は？", "東海工業地域", "とうかいこうぎょうちいき", "静岡県の太平洋側に広がる。"],
+  ["工業・伝統工芸", "工業地帯・地域", "倉敷市の水島や福山市など、海ぞいに発達した工業地域は？", "瀬戸内工業地域", "せとうちこうぎょうちいき", "船で原料や製品を運びやすい。"],
+  ["工業・伝統工芸", "工業地帯・地域", "明治時代の八幡製鉄所をもとに発展した福岡県の工業地域は？", "北九州工業地域", "きたきゅうしゅうこうぎょうちいき、北九州工業地帯", "今は出荷額の割合が小さくなった。"],
+  ["工業・伝統工芸", "都市", "めがねのフレームづくりで有名な福井県の市は？", "鯖江市", "さばえし、鯖江、さばえ", "国内のめがねフレームのほとんどをつくる。"],
+  ["工業・伝統工芸", "都市", "タオルの産地として有名な愛媛県の市は？", "今治市", "いまばりし、今治、いまばり", "造船業もさかん。"],
+  ["工業・伝統工芸", "都市", "自動車工業で発展した愛知県の市は？", "豊田市", "とよたし、豊田、とよた", "もとは挙母という地名だった。"],
+  ["工業・伝統工芸", "都市", "石油化学コンビナートがあり、四大公害病のぜんそくが起きた三重県の市は？", "四日市市", "よっかいちし、四日市、よっかいち", "原因は工場のけむりにふくまれた硫黄酸化物。"],
+  ["工業・伝統工芸", "都市", "金属の洋食器づくりで有名な新潟県の市は？", "燕市", "つばめし、燕、つばめ", "となりの三条市とともに金属加工がさかん。"],
+  ["工業・伝統工芸", "都道府県", "伝統工芸の「南部鉄器」で有名な県は？", "岩手県", "いわてけん、岩手、いわて", "盛岡市や奥州市でつくられる。"],
+  ["工業・伝統工芸", "都道府県", "伝統工芸の「輪島塗」で有名な県は？", "石川県", "いしかわけん、石川、いしかわ", "九谷焼や加賀友禅も石川県。"],
+  ["工業・伝統工芸", "都道府県", "伝統工芸の「西陣織」で有名な都道府県は？", "京都府", "きょうとふ、京都、きょうと", "清水焼や京友禅も京都府。"],
+  ["工業・伝統工芸", "都道府県", "伝統工芸の「有田焼」で有名な県は？", "佐賀県", "さがけん、佐賀、さが", "伊万里港から積み出されたので伊万里焼ともよばれた。"],
+  ["工業・伝統工芸", "都道府県", "伝統工芸の「信楽焼」で有名な県は？", "滋賀県", "しがけん、滋賀、しが", "たぬきの置物で知られる。"],
+  ["工業・伝統工芸", "都道府県", "伝統工芸の「備前焼」で有名な県は？", "岡山県", "おかやまけん、岡山、おかやま", "うわぐすりを使わずに焼く。"],
+  ["工業・伝統工芸", "都道府県", "伝統工芸の「天童将棋駒」で有名な県は？", "山形県", "やまがたけん、山形、やまがた", "将棋の駒の生産で日本一。"],
+  ["工業・伝統工芸", "都道府県", "伝統工芸の「津軽塗」で有名な県は？", "青森県", "あおもりけん、青森、あおもり", "弘前市などでつくられる。"],
+  ["工業・伝統工芸", "都道府県", "伝統工芸の「会津塗」で有名な県は？", "福島県", "ふくしまけん、福島、ふくしま", "会津若松市などでつくられる。"],
+  ["工業・伝統工芸", "都道府県", "伝統工芸の「益子焼」で有名な県は？", "栃木県", "とちぎけん、栃木、とちぎ", "焼き物の町、益子町でつくられる。"],
+  ["農業・水産業", "都道府県", "2024年に静岡県をぬいて、茶（荒茶）の生産量が日本一になった県は？", "鹿児島県", "かごしまけん、鹿児島、かごしま", "平らな土地が多く、機械でつみ取りやすい。"],
+  ["平野・盆地", "台地", "千葉県の北部に広がり、らっかせいなどの畑作がさかんな台地は？", "下総台地", "しもうさだいち", "成田国際空港もこの台地の上にある。"]
+];
+const GEO_CATS = ['川', '平野・盆地', '山', '半島・海・湖・島', '都道府県', '農業・水産業', '工業・伝統工芸'];
+const GEO_ICONS = { '川': '🏞️', '平野・盆地': '🌾', '山': '⛰️', '半島・海・湖・島': '🌊', '都道府県': '🏙️', '農業・水産業': '🍎', '工業・伝統工芸': '🏭' };
+const GEO_WAIT = [0, 1, 3, 7, 14, 30]; // 続けて正解するほど、次に出るまでの日数を長くする
+const GEO_DAY = 86400000;
+let geo = { mode: 'choice', run: null, rec: {} };
+try { geo.rec = JSON.parse(localStorage.getItem('juken_geo') || '{}'); } catch(e) {}
+
+function geoShuffle(a) {
+  a = [...a];
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+// 記録: s=続けて正解した回数, w=間違えたことがある, t=次に出す時刻
+const geoRec = q => geo.rec[q[2]];
+const geoIsWeak = q => { const r = geoRec(q); return !!r && r.w && r.s < 2; };
+const geoIsDue = q => { const r = geoRec(q); return !!r && r.t <= Date.now(); };
+
+function openGeo() { showScreen('scrGeo'); renderGeoMenu(); }
+
+function geoBtn(label, onclick, primary) {
+  return `<button class="${primary ? 'btn-primary' : 'btn-secondary'}" onclick="${onclick}" style="margin-top:10px;">${label}</button>`;
+}
+
+function renderGeoMenu() {
+  geo.run = null;
+  const weak = GEO_QUESTIONS.filter(geoIsWeak).length;
+  const modeBtn = (m, label) => `<button onclick="geo.mode='${m}';renderGeoMenu()" style="flex:1;padding:10px;border-radius:8px;font-size:13px;font-weight:700;font-family:'Noto Sans JP',sans-serif;cursor:pointer;border:2px solid ${geo.mode === m ? 'var(--teal)' : 'var(--border)'};background:${geo.mode === m ? 'var(--teal-light)' : 'var(--surface)'};color:${geo.mode === m ? 'var(--teal)' : 'var(--text2)'};">${label}</button>`;
+  document.getElementById('geoBody').innerHTML = `
+    <div style="font-size:18px;font-weight:800;">🗾 地理ドリル</div>
+    <div style="font-size:12px;color:var(--text2);margin:4px 0 14px;line-height:1.7;">1回10問。地図帳を横に置いて、場所もいっしょに確かめよう。</div>
+    <div style="display:flex;gap:8px;margin-bottom:6px;">${modeBtn('choice', '4つから選ぶ')}${modeBtn('write', '自分で書く')}</div>
+    ${geoBtn('🎲 おまかせ10問', "startGeo('all')", true)}
+    ${weak ? geoBtn(`🔁 間違えた問題を復習（${weak}問）`, "startGeo('weak')") : ''}
+    <div style="font-size:12px;font-weight:700;color:var(--text2);margin:20px 0 6px;">分野を選ぶ</div>
+    ${GEO_CATS.map((c, i) => {
+      const qs = GEO_QUESTIONS.filter(q => q[0] === c);
+      const done = qs.filter(q => geoRec(q)?.s >= 2).length;
+      return `<button onclick="startGeo(${i})" style="display:flex;align-items:center;gap:12px;width:100%;padding:12px;margin-bottom:8px;border:1.5px solid var(--border);border-radius:10px;background:var(--surface);font-family:'Noto Sans JP',sans-serif;text-align:left;cursor:pointer;">
+        <span style="font-size:22px;">${GEO_ICONS[c]}</span>
+        <span style="flex:1;"><span style="display:block;font-size:14px;font-weight:700;color:var(--text);">${c}</span>
+          <span style="display:block;height:5px;margin-top:6px;background:var(--surface2);border-radius:3px;overflow:hidden;"><span style="display:block;height:100%;width:${Math.round(done / qs.length * 100)}%;background:var(--teal);"></span></span></span>
+        <span style="font-size:11px;color:var(--text2);white-space:nowrap;">覚えた ${done}/${qs.length}</span>
+      </button>`;
+    }).join('')}
+    <div style="font-size:11px;color:var(--text2);line-height:1.7;margin-top:10px;">2回続けて正解すると「覚えた」になります。間違えた問題は次の回にまた出ます。<br>農業の順位は2025年産までの統計で確認しています。</div>`;
+  setMascot('idle', '地図帳を横に置いて、10問チャレンジ！');
+}
+
+// 出す順番: ①間違えて復習の時期が来たもの ②復習の時期が来たもの ③まだ解いていないもの ④それ以外
+function geoPick(scope) {
+  const qs = geoShuffle(typeof scope === 'number' ? GEO_QUESTIONS.filter(q => q[0] === GEO_CATS[scope]) : GEO_QUESTIONS);
+  if (scope === 'weak') return qs.filter(geoIsWeak).slice(0, 10);
+  const rank = q => geoIsWeak(q) && geoIsDue(q) ? 0 : geoIsDue(q) ? 1 : !geoRec(q) ? 2 : 3;
+  return geoShuffle(qs.sort((a, b) => rank(a) - rank(b)).slice(0, 10));
+}
+
+function startGeo(scope) {
+  const qs = geoPick(scope);
+  if (!qs.length) { renderGeoMenu(); return; }
+  geo.run = { scope, qs, i: 0, results: [], options: [], answered: false };
+  renderGeoQuestion();
+}
+
+function geoChoices(q) {
+  const others = [...new Set(GEO_QUESTIONS.filter(x => x[1] === q[1] && x[3] !== q[3]).map(x => x[3]))];
+  return geoShuffle([q[3], ...geoShuffle(others).slice(0, 3)]);
+}
+
+function renderGeoQuestion() {
+  const r = geo.run, q = r.qs[r.i];
+  r.answered = false;
+  r.options = geo.mode === 'choice' ? geoChoices(q) : [];
+  document.getElementById('geoBody').innerHTML = `
+    <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700;color:var(--text2);"><span>${GEO_ICONS[q[0]]} ${q[0]}</span><span>${r.i + 1} / ${r.qs.length}</span></div>
+    <div style="height:5px;margin:8px 0 18px;background:var(--surface2);border-radius:3px;overflow:hidden;"><div style="height:100%;width:${r.i / r.qs.length * 100}%;background:var(--teal);"></div></div>
+    <div style="font-size:17px;font-weight:700;line-height:1.7;margin-bottom:16px;">${esc(q[2])}</div>
+    ${geo.mode === 'choice'
+      ? r.options.map((o, i) => `<button class="geo-opt" onclick="answerGeo(geo.run.options[${i}])" style="display:block;width:100%;padding:14px;margin-bottom:10px;border:2px solid var(--border);border-radius:10px;background:var(--surface);color:var(--text);font-size:15px;font-weight:700;font-family:'Noto Sans JP',sans-serif;text-align:left;cursor:pointer;">${esc(o)}</button>`).join('')
+      : `<input type="text" class="ans-input" id="geoInput" placeholder="漢字で書いてみよう" autocomplete="off" style="font-size:16px;" onkeydown="if(event.key==='Enter'&&!event.isComposing)submitGeoText()" />
+         <div id="geoWriteBtns">${geoBtn('答え合わせ', 'submitGeoText()', true)}${geoBtn('わからない', "answerGeo('')")}</div>`}
+    <div id="geoResult"></div>`;
+  window.scrollTo(0, 0);
+  if (geo.mode === 'write') setTimeout(() => document.getElementById('geoInput')?.focus(), 100);
+}
+
+function submitGeoText() {
+  const v = document.getElementById('geoInput').value.trim();
+  if (v) answerGeo(v);
+}
+
+// 全角半角・空白・カタカナひらがな・「ヶ」「ケ」の違いをそろえる
+const geoNorm = s => s.normalize('NFKC').replace(/[\s・]/g, '').replace(/ケ/g, 'ヶ')
+  .replace(/[ァ-ヴ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60));
+
+// 戻り値: 'ok'=正解, 'kana'=読みは合っているが漢字で書いていない, 'ng'=不正解
+function judgeGeo(q, ans) {
+  const a = geoNorm(ans);
+  if (!a) return 'ng';
+  if (a === geoNorm(q[3])) return 'ok';
+  if (!q[4].split('、').some(x => geoNorm(x) === a)) return 'ng';
+  const hasKanji = /[一-龠]/.test(q[3].replace(/[市県府]$/, ''));
+  return /^[ぁ-んー]+$/.test(a) && hasKanji ? 'kana' : 'ok';
+}
+
+function answerGeo(ans) {
+  const r = geo.run;
+  if (!r || r.answered) return;
+  r.answered = true;
+  const q = r.qs[r.i], res = judgeGeo(q, ans), ok = res !== 'ng';
+  r.results.push(ok);
+
+  const prev = geoRec(q) || { s: 0, w: false };
+  const s = ok ? prev.s + 1 : 0;
+  geo.rec[q[2]] = { s, w: prev.w || !ok, t: Date.now() + GEO_WAIT[Math.min(s, GEO_WAIT.length - 1)] * GEO_DAY };
+  try { localStorage.setItem('juken_geo', JSON.stringify(geo.rec)); } catch(e) {}
+
+  // 成績の「学習ログ」と間違いノートにも残す
+  totalAnswered++;
+  streak = ok ? streak + 1 : 0;
+  const today = new Date().toLocaleDateString('ja-JP', {month:'numeric', day:'numeric'});
+  const log = studyLog.find(l => l.date === today);
+  if (log) { log.count++; if (ok) log.correct++; }
+  else { studyLog.unshift({ date: today, count: 1, correct: ok ? 1 : 0 }); if (studyLog.length > 30) studyLog.pop(); }
+  saveAll();
+  updateStreakBadge();
+  logGradingEvent({ mode: 'geo', subject: '社会', topic: '地理ドリル（' + q[0] + '）', question: q[2],
+    answerKeySource: 'fixed', llmRawAnswer: q[3], userRaw: ans, verdict: ok ? 'correct' : 'wrong' });
+  playSound(ok ? 'correct' : 'wrong');
+  setMascot(ok ? 'correct' : 'wrong');
+
+  document.querySelectorAll('.geo-opt').forEach((b, i) => {
+    b.disabled = true;
+    if (r.options[i] === q[3]) { b.style.borderColor = 'var(--green)'; b.style.background = 'var(--green-light)'; }
+    else if (r.options[i] === ans) { b.style.borderColor = 'var(--red)'; b.style.background = 'var(--red-light)'; }
+  });
+  if (geo.mode === 'write') {
+    document.getElementById('geoInput').disabled = true;
+    document.getElementById('geoWriteBtns').style.display = 'none';
+  }
+  const kana = q[4].split('、')[0];
+  document.getElementById('geoResult').innerHTML = `
+    <div style="margin-top:14px;padding:14px;border-radius:10px;background:${ok ? 'var(--green-light)' : 'var(--red-light)'};">
+      <div style="font-size:14px;font-weight:800;color:${ok ? 'var(--green)' : 'var(--red)'};">${res === 'ok' ? '⭕ 正解！' : res === 'kana' ? '⭕ 正解！ 漢字でも書けるようにしよう' : '❌ 正しい答えは'}</div>
+      <div style="font-size:20px;font-weight:800;margin-top:6px;">${esc(q[3])}<span style="font-size:12px;font-weight:500;color:var(--text2);margin-left:8px;">${esc(kana)}</span></div>
+      <div style="font-size:13px;line-height:1.7;margin-top:6px;">${esc(q[5])}</div>
+      ${ok ? '' : '<div style="font-size:12px;margin-top:8px;color:var(--text2);">📖 地図帳で場所を確かめよう</div>'}
+    </div>
+    ${geoBtn(r.i + 1 < r.qs.length ? '次の問題 →' : '結果を見る →', 'nextGeo()', true)}`;
+  document.getElementById('geoResult').lastElementChild.scrollIntoView({ block: 'center' });
+}
+
+function nextGeo() {
+  const r = geo.run;
+  if (!r || !r.answered) return;
+  r.i++;
+  if (r.i < r.qs.length) renderGeoQuestion(); else renderGeoSummary();
+}
+
+function renderGeoSummary() {
+  const r = geo.run, n = r.results.filter(Boolean).length;
+  const miss = r.qs.filter((q, i) => !r.results[i]);
+  if (!miss.length && settings.effect) launchConfetti();
+  const weak = GEO_QUESTIONS.filter(geoIsWeak).length;
+  document.getElementById('geoBody').innerHTML = `
+    <div style="text-align:center;padding:14px 0 18px;">
+      <div style="font-size:40px;">${miss.length === 0 ? '🎉' : n >= r.qs.length * 0.7 ? '👍' : '💪'}</div>
+      <div style="font-size:24px;font-weight:800;margin-top:6px;">${n} / ${r.qs.length} 問正解</div>
+    </div>
+    ${miss.length ? `<div style="font-size:13px;font-weight:700;margin-bottom:8px;">📖 地図帳で確かめよう</div>${miss.map(q => `
+      <div style="padding:12px;margin-bottom:8px;border-left:4px solid var(--red);background:var(--surface2);border-radius:0 8px 8px 0;">
+        <div style="font-size:12px;color:var(--text2);line-height:1.6;">${esc(q[2])}</div>
+        <div style="font-size:15px;font-weight:800;margin-top:4px;">${esc(q[3])}</div>
+      </div>`).join('')}` : ''}
+    ${weak ? geoBtn(`🔁 間違えた問題を復習（${weak}問）`, "startGeo('weak')", true) : ''}
+    ${geoBtn('もう10問', typeof r.scope === 'number' ? `startGeo(${r.scope})` : "startGeo('all')", !weak)}
+    ${geoBtn('分野を選びなおす', 'renderGeoMenu()')}`;
+  window.scrollTo(0, 0);
+}
+
 let state = { school: '', subj: '', unit: '', level: 1, q: '', a: '', hint: '', isLong: false, schoolTab: 'target', isDrill: false, drill: [], lastUserAns: '', answerKey: null, answerKeySource: null };
 let scores = {};
 let achievements = {};
@@ -3271,14 +3628,14 @@ async function generateVisual(subj, unit, question) {
         'anthropic-dangerous-direct-browser-access': 'true'
       },
       body: JSON.stringify({
-        model: 'claude-sonnet-4-5',
-        max_tokens: 1200,
+        model: CLAUDE_MODEL, output_config: { effort: 'low' },
+        max_tokens: 5200,
         messages: [{ role: 'user', content: prompt }]
       })
     });
     const data = await res.json();
     if (data.error) throw new Error(data.error.message);
-    const raw = data.content?.map(c => c.text || '').join('') || '';
+    const raw = claudeText(data);
     const svgMatch = raw.match(/<svg[\s\S]*?<\/svg>/i);
     if (svgMatch) {
       panel.className = 'visual-panel';
@@ -3338,14 +3695,15 @@ async function showTeacherExplanation(isCorrect, comment, model, userAns) {
         'anthropic-dangerous-direct-browser-access': 'true'
       },
       body: JSON.stringify({
-        model: 'claude-sonnet-4-5',
-        max_tokens: 400,
+        model: CLAUDE_MODEL, output_config: { effort: 'low' },
+        max_tokens: 4400,
         stream: true,
         system: sysPrompt,
         messages: [{ role: 'user', content: userMsg }]
       })
     });
 
+    if (!res.ok) throw new Error('HTTP ' + res.status);
     const reader = res.body.getReader();
     const dec = new TextDecoder();
     let buf = '';
@@ -3611,7 +3969,7 @@ function renderGradingStats() {
   if (total === 0) { el.innerHTML = '<div style="font-size:11px;color:var(--text3);">まだ採点記録がありません</div>'; return; }
   const correct = log.filter(e => e.verdict === 'correct').length;
   const disputed = log.filter(e => e.disputed).length;
-  const sourceLabel = { js_eval: 'JS計算検証', llm_fallback: 'AI申告値', llm_verdict: 'AI採点', unanswered: '未回答' };
+  const sourceLabel = { js_eval: 'JS計算検証', llm_fallback: 'AI申告値', llm_verdict: 'AI採点', unanswered: '未回答', fixed: '地理ドリル' };
   const bySource = {};
   log.forEach(e => {
     const s = e.answerKeySource || 'llm_verdict';
@@ -3647,6 +4005,16 @@ function saveApiKey() {
   localStorage.setItem('juken_apikey', v);
   document.getElementById('apikeyStatus').textContent = '✅ 保存しました';
   document.getElementById('apikeyStatus').style.color = '#2d7a3a';
+}
+// ===== AIの設定（モデルを替えるときはここだけ直す） =====
+const CLAUDE_MODEL = 'claude-sonnet-5-6';
+// AIの返事から本文だけを取り出す。失敗・空の返事はエラーにする（誤って不正解扱いにしないため）
+function claudeText(data) {
+  if (data.error) throw new Error(data.error.message);
+  if (data.stop_reason === 'refusal') throw new Error('AIが答えられませんでした。もう一度ためしてください');
+  const text = (data.content || []).filter(c => c.type === 'text').map(c => c.text).join('');
+  if (!text.trim() || data.stop_reason === 'max_tokens') throw new Error('AIの返事が途中で切れました。もう一度ためしてください');
+  return text;
 }
 function getApiKey() { return localStorage.getItem('juken_apikey') || ''; }
 
@@ -3912,6 +4280,7 @@ const BACK_MAP = {
   scrParent:   'scrSchool',
   scrBookmark: 'scrSchool',
   scrAchieve:  'scrSchool',
+  scrGeo:      'scrSchool',
 };
 let currentScreen = 'scrSchool';
 
@@ -3920,6 +4289,7 @@ function goHome() {
 }
 
 function headerGoBack() {
+  if (currentScreen === 'scrGeo' && geo.run) { renderGeoMenu(); return; }
   const dest = BACK_MAP[currentScreen];
   if (dest) showScreen(dest);
 }
@@ -3958,7 +4328,7 @@ function showScreen(id) {
   }
   // ボトムナビのアクティブ更新
   const bnMap = { scrSchool:'bn-home', scrSubject:'bn-home', scrUnit:'bn-home',
-    scrLevel:'bn-home', scrQuestion:'bn-home', scrResult:'bn-home',
+    scrLevel:'bn-home', scrQuestion:'bn-home', scrResult:'bn-home', scrGeo:'bn-home',
     scrScore:'bn-score', scrParent:'bn-parent', scrTips:'bn-tips' };
   document.querySelectorAll('.bn-item').forEach(b => b.classList.remove('active'));
   const bnId = bnMap[id];
@@ -4212,8 +4582,8 @@ async function askAI() {
         'anthropic-dangerous-direct-browser-access': 'true'
       },
       body: JSON.stringify({
-        model: 'claude-sonnet-4-5',
-        max_tokens: 1000,
+        model: CLAUDE_MODEL, output_config: { effort: 'low' },
+        max_tokens: 5000,
         system: `あなたは中学受験の専門教師です。生徒が過去問を持ってきました。答えは教えず、考え方のヒントだけを伝えてください。
 ${schoolCtx}
 【ルール】答えを直接言わない。どこに注目すればいいか・どう考えればいいかを温かく導く。数式はLaTeXを使わず普通のテキストで書く。
@@ -4227,7 +4597,7 @@ ${schoolCtx}
     });
     const data = await res.json();
     if (data.error) throw new Error(data.error.message);
-    const text = data.content?.map(c => c.text || '').join('') || '';
+    const text = claudeText(data);
     resultBox.innerHTML = esc(text)
       .replace(/\n/g, '<br>')
       .replace(/【(.+?)】/g, '<br><strong style="color:var(--blue);display:inline-block;margin-top:10px;">【$1】</strong><br>');
@@ -4546,7 +4916,8 @@ function renderUnitList() {
   const school = SCHOOLS[state.school];
   const units = school?.unitMap?.[state.subj] || UNITS[state.subj] || [];
   const schoolTendency = UNIT_TENDENCY[state.school]?.[state.subj] || {};
-  document.getElementById('unitList').innerHTML = units.map(u => {
+  const geoLink = state.subj !== '社会' ? '' : `<button onclick="openGeo()" style="display:block;width:calc(100% - 24px);margin:12px;padding:12px;text-align:left;border:2px solid var(--teal);background:var(--teal-light);color:var(--teal);border-radius:10px;font-size:13px;font-weight:700;font-family:'Noto Sans JP',sans-serif;cursor:pointer;">🗾 地理ドリルへ（10問ずつ・APIキー不要） ›</button>`;
+  document.getElementById('unitList').innerHTML = geoLink + units.map(u => {
     const sc = getScore(state.school, state.subj, u);
     const pct = sc.total > 0 ? Math.round(sc.correct / sc.total * 100) : null;
     const badge = pct === null
@@ -4606,7 +4977,15 @@ function selectUnit(unit) {
 }
 
 // ===== 難易度グリッド =====
+const DRILL_TYPES = {
+  算数: ['計算・数値処理型'],
+  国語: ['語彙・四字熟語・慣用句型', '漢字の読み書き型'],
+  理科: ['知識確認・用語型'],
+  社会: ['知識・用語確認型'],
+};
+const DRILL_ONLY_SUBJ = ['理科', '社会']; // 「一問一答だけ」を選べる教科
 function renderLevelGrid() {
+  document.getElementById('drillOnlyRow').style.display = DRILL_ONLY_SUBJ.includes(state.subj) ? 'flex' : 'none';
   const sc = getScore(state.school, state.subj, state.unit);
   document.getElementById('levelGrid').innerHTML = Array.from({length:5}, (_,i) => {
     const lv = i + 1;
@@ -4668,7 +5047,7 @@ function timeUp() {
 }
 
 // ===== 問題生成 =====
-async function startQuestion(level) {
+async function startQuestion(level, mode) {
   state.level = level;
   state.q = ''; state.a = ''; state.hint = '';
   const isLong = (state.subj === '国語' && level >= 3) || state.unit === '記述・作文';
@@ -4714,20 +5093,21 @@ async function startQuestion(level) {
   };
   const geometryUnits = ['平面図形', '立体図形', '角度・面積'];
   const movingUnits = ['点の移動', '図形の移動', '旅人算（応用）', '水量とグラフ'];
-  const drillTypes = {
-    算数: ['計算・数値処理型'],
-    国語: ['語彙・四字熟語・慣用句型', '漢字の読み書き型'],
-    理科: ['知識確認・用語型'],
-    社会: ['知識・用語確認型'],
-  };
+  const drillTypes = DRILL_TYPES;
   const typeList = state.subj === '算数' && geometryUnits.includes(state.unit)
     ? [...allTypes.算数, '図形・空間型']
     : state.subj === '算数' && movingUnits.includes(state.unit)
     ? [...allTypes.算数, '動くもの・グラフ型']
     : (allTypes[state.subj] || ['標準型']);
-  const problemType = typeList[Math.floor(Math.random() * typeList.length)];
+  // 「一問一答だけ」を選んだときと「もう一度ドリル」のときは、ドリルの形式にしぼる
+  let pool = typeList;
+  if (mode === 'drill' && state.drillType) pool = [state.drillType];
+  else if (mode === 'normal') pool = typeList.filter(t => !(drillTypes[state.subj] || []).includes(t));
+  else if (DRILL_ONLY_SUBJ.includes(state.subj) && document.getElementById('drillOnly').checked) pool = drillTypes[state.subj];
+  const problemType = pool[Math.floor(Math.random() * pool.length)];
   const isDrill = (drillTypes[state.subj] || []).includes(problemType);
   state.isDrill = isDrill;
+  if (isDrill) state.drillType = problemType;
 
   const cleanMath = s => s
     .replace(/\$([^$]+)\$/g, '$1')
@@ -4821,11 +5201,11 @@ HINT:（解法の糸口となるヒント。答えそのものは含めない。
           'anthropic-version': '2023-06-01',
           'anthropic-dangerous-direct-browser-access': 'true'
         },
-        body: JSON.stringify({ model: 'claude-sonnet-4-5', max_tokens: maxTokens, system: systemPrompt, messages: [{ role: 'user', content: userMessage }] })
+        body: JSON.stringify({ model: CLAUDE_MODEL, output_config: { effort: state.subj === '算数' && !isDrill ? 'medium' : 'low' }, max_tokens: maxTokens + (state.subj === '算数' && !isDrill ? 12000 : 4000), system: systemPrompt, messages: [{ role: 'user', content: userMessage }] })
       });
       const data = await res.json();
       if (data.error) throw new Error(data.error.message);
-      return data.content?.map(c => c.text || '').join('') || '';
+      return claudeText(data);
     };
 
     if (isDrill) {
@@ -5295,13 +5675,13 @@ async function submitDrill() {
         headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey,
           'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
         body: JSON.stringify({
-          model: 'claude-sonnet-4-5', max_tokens: 300,
+          model: CLAUDE_MODEL, output_config: { effort: 'low' }, max_tokens: 4300,
           system: `採点担当です。各問に RESULT番号:CORRECT または WRONG のみ出力してください。漢字は字体・送り仮名まで確認すること。語彙は意味が合えば正解。`,
           messages: [{ role: 'user', content: claudeQA }]
         })
       });
       const cData = await cRes.json();
-      const cText = cData.content?.map(c => c.text || '').join('') || '';
+      const cText = claudeText(cData);
       needsClaude.forEach(i => {
         const m = cText.match(new RegExp(`RESULT${i+1}:(CORRECT|WRONG)`));
         results[i] = m ? m[1] === 'CORRECT' : false;
@@ -5374,14 +5754,14 @@ async function submitDrill() {
           headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey,
             'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
           body: JSON.stringify({
-            model: 'claude-sonnet-4-5', max_tokens: 500,
+            model: CLAUDE_MODEL, output_config: { effort: 'low' }, max_tokens: 4500,
             system: `中学受験の先生です。不正解だった問題について、なぜ間違えたか・どう考えるかを各問1〜2文で簡潔に説明してください。
 出力形式：EXPLAIN番号: 説明文（各問1行）`,
             messages: [{ role: 'user', content: explainQA }]
           })
         });
         const eData = await eRes.json();
-        const eText = eData.content?.map(c => c.text || '').join('') || '';
+        const eText = claudeText(eData);
         wrongItems.forEach(i => {
           const m = eText.match(new RegExp(`EXPLAIN${i+1}:\\s*([^\n]+)`));
           if (m) explanations[i] = m[1].trim();
@@ -5426,8 +5806,8 @@ async function submitDrill() {
       ${scoreBar}
       <div style="background:var(--card);border-radius:12px;padding:0 12px;">${rows}</div>
       <div class="q-actions" style="margin-top:14px;">
-        <button class="btn-primary" onclick="generateQuestion()">もう一度ドリル ⚡</button>
-        <button class="btn-secondary" onclick="startQuestion(${state.level})" style="margin-top:8px;">通常問題に戻る</button>
+        <button class="btn-primary" onclick="startQuestion(${state.level}, 'drill')">もう一度ドリル ⚡</button>
+        <button class="btn-secondary" onclick="startQuestion(${state.level}, 'normal')" style="margin-top:8px;">通常問題に戻る</button>
       </div>
     `;
 
@@ -5494,8 +5874,8 @@ async function submitAnswer() {
         'anthropic-dangerous-direct-browser-access': 'true'
       },
       body: JSON.stringify({
-        model: 'claude-sonnet-4-5',
-        max_tokens: 1000,
+        model: CLAUDE_MODEL, output_config: { effort: 'low' },
+        max_tokens: 5000,
         system: `あなたは中学受験の指導経験豊富な先生です。生徒の解答に対して丁寧な解説をしてください。
 
 【採点の重要ルール】
@@ -5513,7 +5893,7 @@ VERDICT:（CORRECT または WRONG のみ）`,
     });
     const data = await res.json();
     if (data.error) throw new Error(data.error.message);
-    const text = data.content?.map(c => c.text || '').join('') || '';
+    const text = claudeText(data);
     const cm = text.match(/COMMENT:([\s\S]*?)(?=MODEL:|VERDICT:|$)/);
     const mm = text.match(/MODEL:([\s\S]*?)(?=VERDICT:|$)/);
     const vm = text.match(/VERDICT:\s*(CORRECT|WRONG)/);
@@ -5664,19 +6044,26 @@ function bookmarkCurrent() {
   showToast('🔖 あとで見るに追加しました！');
 }
 
+let wrongFilter = 'すべて';
 function renderWrongNotes() {
   const el = document.getElementById('wrongNotesList');
   if (!el) return;
   let log = [];
   try { log = JSON.parse(localStorage.getItem('gradingLog') || '[]'); } catch(e) {}
-  const kanjiItems = log.filter(e =>
-    e.verdict === 'wrong' &&
-    e.subject === '国語' &&
-    (e.topic || '').includes('漢字')
-  ).reverse();
+  // 同じ問題を何度も間違えたときは、いちばん新しい1件だけ出す
+  const seen = new Set();
+  const wrongs = log.filter(e => e.verdict === 'wrong').reverse().filter(e => {
+    const k = e.subject + '::' + e.question;
+    return seen.has(k) ? false : seen.add(k);
+  });
+  const subjects = ['すべて', ...['算数', '国語', '理科', '社会'].filter(x => wrongs.some(e => e.subject === x))];
+  if (!subjects.includes(wrongFilter)) wrongFilter = 'すべて';
+  document.getElementById('wrongFilter').innerHTML = wrongs.length === 0 ? '' : subjects.map(x =>
+    `<button onclick="wrongFilter='${x}';renderWrongNotes()" style="padding:6px 14px;border-radius:16px;font-size:12px;font-weight:700;font-family:'Noto Sans JP',sans-serif;cursor:pointer;border:1.5px solid ${x === wrongFilter ? 'var(--text)' : 'var(--border2)'};background:${x === wrongFilter ? 'var(--text)' : 'var(--surface)'};color:${x === wrongFilter ? '#fff' : 'var(--text2)'};">${x}</button>`).join('');
+  const items = wrongs.filter(e => wrongFilter === 'すべて' || e.subject === wrongFilter);
 
-  if (kanjiItems.length === 0) {
-    el.innerHTML = '<div style="padding:32px 16px;text-align:center;font-size:13px;color:var(--text3);">漢字の間違い記録はまだありません📖<br><span style="font-size:11px;margin-top:6px;display:block;">国語の漢字単元を練習すると<br>ここに記録されます</span></div>';
+  if (items.length === 0) {
+    el.innerHTML = '<div style="padding:32px 16px;text-align:center;font-size:13px;color:var(--text3);">間違いの記録はまだありません📖</div>';
     return;
   }
 
@@ -5685,7 +6072,7 @@ function renderWrongNotes() {
     return `${d.getMonth()+1}/${d.getDate()}`;
   };
 
-  el.innerHTML = kanjiItems.map((item, i) => {
+  el.innerHTML = items.map((item, i) => {
     const q = (item.question || '').replace(/</g,'&lt;').replace(/>/g,'&gt;');
     const short = q.length > 120 ? q.slice(0,120) + '…' : q;
     const ans = (item.llmRawAnswer || '').toString().slice(0,60);
@@ -5699,7 +6086,7 @@ function renderWrongNotes() {
         <span style="flex-shrink:0;font-size:10px;background:var(--red-light);color:var(--red);padding:2px 6px;border-radius:10px;margin-top:1px;">✗</span>
         <div style="flex:1;min-width:0;">
           <div style="font-size:12px;color:var(--text);line-height:1.6;white-space:pre-wrap;word-break:break-all;">${short}</div>
-          <div style="font-size:10px;color:var(--text3);margin-top:3px;">${item.topic || ''} · ${fmt(item.ts)}</div>
+          <div style="font-size:10px;color:var(--text3);margin-top:3px;">${esc(item.subject || '')}・${esc(item.topic || '')} · ${fmt(item.ts)}</div>
         </div>
       </div>
       <div class="wn-detail" style="display:none;margin-top:8px;padding-top:8px;border-top:1px dashed var(--border);">
@@ -5994,7 +6381,7 @@ function renderSapixAnalysis() {
     <!-- 学校別 ここを伸ばせば合格に近づく -->
     <div class="parent-section">
       <h3>🏫 学校別　合格可能性と対策ポイント</h3>
-      <div style="font-size:11px;color:var(--text2);margin:-4px 0 10px;">11月オープン結果より　50%以上が合格圏の目安</div>
+      <div style="font-size:11px;color:var(--text2);margin:-4px 0 10px;">直近のテスト結果より　50%以上が合格圏の目安</div>
       ${gapHtml}
       <div style="font-size:10px;color:var(--text3);margin-top:4px;">データ更新日：${d.updatedAt}</div>
     </div>
@@ -6002,7 +6389,7 @@ function renderSapixAnalysis() {
     <!-- 教科別 強み・弱点 -->
     <div class="parent-section">
       <h3>📋 教科別 強み・弱点レポート</h3>
-      <div style="font-size:11px;color:var(--text2);margin:-4px 0 14px;">11月マンスリー＋オープン結果をもとに分析</div>
+      <div style="font-size:11px;color:var(--text2);margin:-4px 0 14px;">直近のテスト結果をもとに分析</div>
       ${subjectCards}
     </div>
 
@@ -6418,8 +6805,8 @@ async function askAIWithPhoto() {
         'anthropic-dangerous-direct-browser-access': 'true'
       },
       body: JSON.stringify({
-        model: 'claude-sonnet-4-5',
-        max_tokens: 1500,
+        model: CLAUDE_MODEL, output_config: { effort: 'low' },
+        max_tokens: 5500,
         system: `あなたは中学受験の専門教師です。画像の問題を読み取り、答えは教えずに「考え方のヒント」だけを伝えてください。
 ${schoolCtx}
 
@@ -6464,7 +6851,7 @@ ${schoolCtx}
 
     const data = await res.json();
     if (data.error) throw new Error(data.error.message);
-    const text = data.content?.map(c => c.text || '').join('') || '';
+    const text = claudeText(data);
     // LaTeX記号・Markdown記法を除去してから表示
     const cleaned = text
       .replace(/\$([^$]+)\$/g, '$1')        // $...$ LaTeX除去

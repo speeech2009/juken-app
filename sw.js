@@ -1,4 +1,4 @@
-const CACHE_NAME = 'juken-v5';
+const CACHE_NAME = 'juken-v6';
 const SHELL = ['/', '/index.html', '/manifest.json', '/icon.svg'];
 
 // インストール時：アプリの骨格をキャッシュ
